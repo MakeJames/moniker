@@ -249,9 +249,9 @@ def create_name(
     """Create a catalogue name."""
     name = Name(
         value=request.value,
-        sources=request.sources,
+        sources=tuple(request.sources),
         description=request.description,
-        tags=request.tags,
+        tags=tuple(request.tags),
         enabled=request.enabled,
     )
 

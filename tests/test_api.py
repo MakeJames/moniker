@@ -386,32 +386,85 @@ class TestNameApi:
 
         assert response.status_code == (status.HTTP_404_NOT_FOUND)
 
+    @pytest.mark.parametrize(
+        ("payload", "expected"),
+        [
+            pytest.param(
+                {
+                    "value": "dragonfruit",
+                },
+                {
+                    "title": "dragonfruit",
+                    "state": "available",
+                    "tags": [],
+                    "sources": [],
+                    "enabled": True,
+                },
+                id="create_dragonfruit",
+            ),
+            pytest.param(
+                {
+                    "value": "mango",
+                    "tags": ["fruit", "exotic"],
+                },
+                {
+                    "title": "mango",
+                    "state": "available",
+                    "tags": ["fruit", "exotic"],
+                    "sources": [],
+                    "enabled": True,
+                },
+                id="create_mango_with_tags",
+            ),
+            pytest.param(
+                {
+                    "value": "walnut",
+                    "sources": [
+                        {
+                            "title": "Orchard",
+                            "type": "growing-area",
+                        },
+                    ],
+                },
+                {
+                    "title": "walnut",
+                    "state": "available",
+                    "tags": [],
+                    "sources": [
+                        {
+                            "title": "Orchard",
+                            "type": "growing-area",
+                        },
+                    ],
+                    "enabled": True,
+                },
+                id="create_walnut_with_source",
+            ),
+        ],
+    )
     def test_create_name(
         self,
         api_client: TestClient,
+        payload: dict[str, object],
+        expected: dict[str, object],
     ) -> None:
         """R-BICEP: Right."""
-        response = api_client.post(
-            "/names",
-            json={
-                "value": "dragonfruit",
-            },
-        )
+        response = api_client.post("/names", json=payload)
 
         assert response.status_code == (status.HTTP_201_CREATED)
 
         body = response.json()
 
-        assert body["title"] == "dragonfruit"
-        assert body["state"] == "available"
-        assert body["enabled"] is True
+        assert body["title"] == expected["title"]
+        assert body["state"] == expected["state"]
+        assert body["enabled"] is expected["enabled"]
 
-        assert response.headers["location"] == ("/names/dragonfruit")
+        assert response.headers["location"] == (f"/names/{expected['title']}")
 
         persisted = api_client.get(response.headers["location"])
 
         assert persisted.status_code == (status.HTTP_200_OK)
-        assert persisted.json()["title"] == ("dragonfruit")
+        assert persisted.json()["title"] == (expected["title"])
 
     def test_create_name_rejects_duplicate(
         self,

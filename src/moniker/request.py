@@ -11,10 +11,19 @@ class NameCreate(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     value: NonEmptyString
-    sources: tuple[Source, ...] = ()
+    sources: list[Source] = []
     description: str | None = None
-    tags: tuple[NonEmptyString, ...] = ()
+    tags: list[NonEmptyString] = []
     enabled: bool = True
+
+    def __post_init__(self) -> None:
+        """Model post-init hook.
+
+        Actions:
+          - De-duplicate sources and tags.
+        """
+        self.sources = list(set(self.sources))
+        self.tags = list(set(self.tags))
 
 
 class AssignmentRequest(BaseModel):
