@@ -17,6 +17,7 @@ class Link(BaseModel):
     href: str
     rel: str
     type: str = "application/json"
+    method: str = "GET"
 
     @classmethod
     def self_link(
@@ -27,7 +28,7 @@ class Link(BaseModel):
         title: str | None = None,
     ) -> Self:
         """Build a reference to the current resource."""
-        return cls(title=title, href=href, rel="self", type=type)
+        return cls(title=title, href=href, rel="self", type=type, method="GET")
 
 
 class Document(BaseModel):
@@ -74,6 +75,24 @@ class NameResource(Document):
                     title=f"{self.title} history",
                     href=f"/names/{self.title}/history",
                     rel="history",
+                ),
+                Link(
+                    title=f"Allocate {self.title}",
+                    href=f"/names/{self.title}/allocate",
+                    rel="allocate",
+                    method="POST",
+                ),
+                Link(
+                    title=f"Release {self.title}",
+                    href=f"/names/{self.title}/release",
+                    rel="release",
+                    method="POST",
+                ),
+                Link(
+                    title=f"Reserve {self.title}",
+                    href=f"/names/{self.title}/reserve",
+                    rel="reserve",
+                    method="POST",
                 ),
             )
 

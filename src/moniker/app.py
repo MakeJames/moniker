@@ -113,6 +113,20 @@ def list_sources(
             )
             for source in sources
         ),
+        links=(
+            Link.self_link("/sources"),
+            Link(
+                title="Create a source",
+                href="/sources",
+                rel="create",
+                method="POST",
+            ),
+            Link(
+                title="List sources by type",
+                href="/sources/<source_type>",
+                rel="entries",
+            ),
+        ),
     )
 
 
@@ -212,7 +226,15 @@ def list_names(
         description="Names in the Moniker catalogue.",
         count=len(names),
         items=tuple(name_resource(name) for name in names),
-        links=(Link.self_link("/names"),),
+        links=(
+            Link.self_link("/names"),
+            Link(
+                title="Create a name",
+                href="/names",
+                rel="create",
+                method="POST",
+            ),
+        ),
     )
 
 
