@@ -20,6 +20,24 @@ EVENT_STATES = {
 }
 
 
+def _get_name_id_from_value(connection: sqlite3.Connection, value: str) -> int:
+    """Return the primary key for a name in the catalogue."""
+    cursor = connection.execute(
+        """
+        SELECT id
+        FROM names
+        WHERE name = ?
+        """,
+        (value,),
+    )
+    row = cursor.fetchone()
+
+    if row is None:
+        raise ValueError(f"Name {value!r} not found in catalogue")
+
+    return int(row[0])
+
+
 def _timestamp(value: str | datetime) -> str:
     """Return a fixture timestamp in Moniker's UTC storage format."""
     if isinstance(value, datetime):
@@ -104,14 +122,14 @@ def _seed_tags(
     connection.executemany(
         """
         INSERT INTO tags (
-            name,
+            name_id,
             tag
         )
         VALUES (?, ?)
         """,
         (
             (
-                item["value"],
+                _get_name_id_from_value(connection, item["value"]),
                 tag,
             )
             for tag in item.get("tags", ())
@@ -139,14 +157,14 @@ def _seed_name_sources(
         connection.execute(
             """
             INSERT INTO name_sources (
-                name,
+                name_id,
                 source_title,
                 source_type
             )
             VALUES (?, ?, ?)
             """,
             (
-                item["value"],
+                _get_name_id_from_value(connection, item["value"]),
                 source["title"],
                 source["type"],
             ),
@@ -163,7 +181,7 @@ def _seed_events(
     connection.execute(
         """
         INSERT INTO name_events (
-            name,
+            name_id,
             assigned_to,
             event,
             state,
@@ -172,7 +190,7 @@ def _seed_events(
         VALUES (?, NULL, ?, ?, ?)
         """,
         (
-            item["value"],
+            _get_name_id_from_value(connection, item["value"]),
             NameEventType.CREATED.value,
             NameState.AVAILABLE.value,
             _timestamp(created_at),
@@ -185,7 +203,7 @@ def _seed_events(
         connection.execute(
             """
             INSERT INTO name_events (
-                name,
+                name_id,
                 assigned_to,
                 event,
                 state,
@@ -194,7 +212,7 @@ def _seed_events(
             VALUES (?, ?, ?, ?, ?)
             """,
             (
-                item["value"],
+                _get_name_id_from_value(connection, item["value"]),
                 event.get("assigned_to"),
                 event_type.value,
                 EVENT_STATES[event_type].value,

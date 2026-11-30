@@ -104,17 +104,18 @@ class NameStore:
 
         query = """
             select
+                names.id as name_id,
                 names.name,
                 names.description,
                 names.enabled,
                 current_event.state
             from names
             join name_events as current_event
-              on current_event.name = names.name
+              on current_event.name_id = names.id
              and current_event.occurred_at = (
                     select max(history.occurred_at)
                     from name_events as history
-                    where history.name = names.name
+                    where history.name_id = names.id
                 )
            where names.name = ?
         """
@@ -165,17 +166,21 @@ class NameStore:
                 A set of tags to be applied to the given name
 
         """
-        params: list[tuple[str, ...]] = []
+        params: list[tuple[int, str]] = []
         self._validate_query_value(name.value, "name")
         unique_tags = tuple(dict.fromkeys(tags))
+
+        name_id = self.id(name=name.value, conn=self.connection)
+        if name_id is None:
+            raise MonikerReadWriteError(f"Name [{name.value}] not found.")
 
         for tag in unique_tags:
             self._validate_query_value(tag, "tag")
             if tag in name.tags:
                 continue
-            params.append((name.value, tag))
+            params.append((name_id, tag))
 
-        query = "insert into tags (name, tag) values (?, ?)"
+        query = "insert into tags (name_id, tag) values (?, ?)"
 
         self.connection.executemany(query, params)
 
@@ -225,13 +230,13 @@ class NameStore:
                 tags.tag
             from tags
             join names
-              on names.name = tags.name
+              on names.id = tags.name_id
             join name_events as current_event
-              on current_event.name = names.name
+              on current_event.name_id = names.id
              and current_event.occurred_at = (
                     select max(history.occurred_at)
                     from name_events as history
-                    where history.name = names.name
+                    where history.name_id = names.id
              )
         """
 
@@ -267,17 +272,21 @@ class NameStore:
         """
         query = """
             insert into name_sources(
-                name,
+                name_id,
                 source_title,
                 source_type
             )
             values (?, ?, ?)
         """
 
+        name_id = self.id(name=name.value, conn=self.connection)
+        if name_id is None:
+            raise MonikerReadWriteError(f"Name [{name.value}] not found.")
+
         self.connection.execute(
             query,
             (
-                name.value,
+                name_id,
                 source.title,
                 source.type,
             ),
@@ -388,7 +397,7 @@ class NameStore:
                 exists (
                     select 1
                     from tags as filter_tags
-                    where filter_tags.name = names.name
+                    where filter_tags.name_id = names.id
                       and filter_tags.tag = ?
 
                 )
@@ -413,7 +422,7 @@ class NameStore:
             params.append(source_type)
 
         if source_title is not None or source_type is not None:
-            source_filters.append("name_sources.name = names.name")
+            source_filters.append("name_sources.name_id = names.id")
 
             source_filter: tuple[str, ...] = (
                 """
@@ -451,17 +460,18 @@ class NameStore:
         """Build a query for filtering catalogue names."""
         sql = """
             select
+                names.id as name_id,
                 names.name,
                 names.description,
                 names.enabled,
                 current_event.state
             from names
             join name_events as current_event
-              on current_event.name = names.name
+              on current_event.name_id = names.id
              and current_event.occurred_at = (
                     select max(history.occurred_at)
                     from name_events as history
-                    where history.name = names.name
+                    where history.name_id = names.id
                 )
         """
 
@@ -495,9 +505,11 @@ class NameStore:
         # Placeholder query is constructed avoiding direct user input
         tag_query = f"""
             select
-                name,
+                names.name as name,
                 tag
             from tags
+            join names
+              on names.id = tags.name_id
             where name in ({placeholders})
             order by name, tag
             """
@@ -506,7 +518,7 @@ class NameStore:
         # Placeholder query is constructed avoiding direct user input
         source_query = f"""
             select
-                name_sources.name,
+                names.name as name,
                 sources.title,
                 sources.description,
                 sources.type
@@ -514,9 +526,11 @@ class NameStore:
             join sources
               on sources.title = name_sources.source_title
              and sources.type = name_sources.source_type
-            where name_sources.name in ({placeholders})
+            join names
+              on names.id = name_sources.name_id
+            where names.name in ({placeholders})
             order by
-                name_sources.name,
+                names.name,
                 sources.title,
                 sources.type
             """
@@ -552,6 +566,22 @@ class NameStore:
             )
             for row in rows
         )
+
+    @staticmethod
+    def id(*, name: str, conn: Connection) -> int | None:
+        """Get the ID of a name in the catalogue."""
+        if not name.strip():
+            raise ValueError("name must not be empty")
+
+        result = conn.execute(
+            "select id from names where name = ?",
+            (name,),
+        ).fetchone()
+
+        if result is None:
+            return None
+
+        return int(result["id"])
 
     @staticmethod
     def _validate_query_value(

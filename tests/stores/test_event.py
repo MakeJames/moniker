@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import pytest
 
 from moniker.domain import NameEvent, NameEventType, NameState
-from moniker.stores import NameEventStore
+from moniker.stores import MonikerReadWriteError, NameEventStore
 
 
 def test_name_event_store_gets_latest_event(
@@ -124,7 +124,7 @@ def test_name_event_store_rejects_unknown_name(
         occurred_at=datetime.now(UTC),
     )
 
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(MonikerReadWriteError):
         store.append(event)
 
 

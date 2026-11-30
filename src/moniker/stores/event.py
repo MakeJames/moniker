@@ -3,6 +3,8 @@
 from sqlite3 import Connection, Row
 
 from moniker.domain import NameEvent, NameEventType, NameState
+from moniker.stores.errors import MonikerReadWriteError
+from moniker.stores.name import NameStore
 from moniker.utils import to_utc_string
 
 
@@ -43,7 +45,7 @@ class NameEventStore:
 
         query = """
             insert into name_events (
-                name,
+                name_id,
                 assigned_to,
                 event,
                 state,
@@ -51,11 +53,15 @@ class NameEventStore:
             )
             values (?, ?, ?, ?, ?)
         """
+        name_id = NameStore.id(name=event.name, conn=self.connection)
+
+        if name_id is None:
+            raise MonikerReadWriteError(f"Name '{event.name}' does not exist")
 
         self.connection.execute(
             query,
             (
-                event.name,
+                name_id,
                 event.assigned_to,
                 event.event.value,
                 event.state.value,
@@ -75,13 +81,14 @@ class NameEventStore:
         row = self.connection.execute(
             """
             select
-                name,
+                names.name as name,
                 assigned_to,
                 event,
                 state,
                 occurred_at
             from name_events
-            where name_events.name = ?
+            join names on name_events.name_id = names.id
+            where names.name = ?
             order by occurred_at desc
             limit 1
             """,
@@ -103,13 +110,14 @@ class NameEventStore:
         rows = self.connection.execute(
             """
             select
-                name,
+                names.name as name,
                 assigned_to,
                 event,
                 state,
                 occurred_at
             from name_events
-            where name_events.name = ?
+            join names on name_events.name_id = names.id
+            where names.name = ?
             order by occurred_at
             """,
             (name,),

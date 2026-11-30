@@ -32,6 +32,26 @@ class ListTagFilters(TypedDict, total=False):
 class TestNameStore:
     """Test the methods of the NameStore."""
 
+    def _get_name_id_from_value(
+        self,
+        connection: sqlite3.Connection,
+        value: str,
+    ) -> int:
+        """Return the name ID for a given name value."""
+        row = connection.execute(
+            """
+            select id
+            from names
+            where name = ?
+            """,
+            (value,),
+        ).fetchone()
+
+        if row is None:
+            raise ValueError(f"Name '{value}' not found in database.")
+
+        return int(row["id"])
+
     def name_values(self, names: tuple[Name, ...]) -> tuple[str, ...]:
         """Return just the values from a collection of names."""
         return tuple(name.value for name in names)
@@ -348,7 +368,7 @@ class TestNameStore:
         connection.execute(
             """
             insert into name_events (
-                name,
+                name_id,
                 assigned_to,
                 event,
                 state,
@@ -362,7 +382,7 @@ class TestNameStore:
                 '2026-09-07T00:00:00Z'
             )
             """,
-            (value,),
+            (self._get_name_id_from_value(connection, value),),
         )
 
     @pytest.mark.parametrize(
@@ -587,9 +607,9 @@ class TestNameStore:
             """
             select *
             from name_events
-            where name = ?
+            where name_id = ?
             """,
-            ("dragonfruit",),
+            (self._get_name_id_from_value(database, "dragonfruit"),),
         ).fetchall()
 
         assert events == []

@@ -604,6 +604,7 @@ class TestCreateNameCatalogue:
             """
             select event
             from name_events
+            join names on name_events.name_id = names.id
             where name = ?
             """,
             ("nectarine",),
@@ -613,6 +614,7 @@ class TestCreateNameCatalogue:
             """
             select tag
             from tags
+            join names on tags.name_id = names.id
             where name = ?
             """,
             ("nectarine",),
