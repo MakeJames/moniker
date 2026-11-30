@@ -28,6 +28,7 @@ from moniker.catalogue import (
     NameNotFoundError,
     SourceAlreadyExistsError,
 )
+from moniker.stores import MonikerReadWriteError
 
 type ResponseDescriptions = dict[
     int | str,
@@ -138,6 +139,19 @@ def register_exception_handlers(app: FastAPI) -> None:
         """Return conflict for an invalid transition."""
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
+            content={
+                "detail": str(error),
+            },
+        )
+
+    @app.exception_handler(MonikerReadWriteError)
+    async def moniker_read_write_error(
+        request: Request,
+        error: MonikerReadWriteError,
+    ) -> JSONResponse:
+        """Return internal server error for a read/write failure."""
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content={
                 "detail": str(error),
             },
