@@ -16,7 +16,7 @@ from moniker.errors import (
     SUGGESTION_NOT_FOUND_RESPONSE,
     register_exception_handlers,
 )
-from moniker.request import AssignmentRequest, NameCreate
+from moniker.request import AssignmentRequest, NameCreate, NameUpdate
 from moniker.response import (
     ApplicationRoot,
     Link,
@@ -282,6 +282,29 @@ def create_name(
     response.headers["Location"] = name_href(created)
 
     return name_resource(created)
+
+
+@app.patch(
+    "/names/{name}",
+    status_code=status.HTTP_200_OK,
+    responses=NAME_CREATE_RESPONSES,
+)
+def edit_name(
+    name: str,
+    request: NameUpdate,
+    catalogue: CatalogueDependency,
+) -> NameResource:
+    """Edit a catalogue name.
+
+    This is a non-destructive edit,
+    the name's identity remains the same, but its attributes may be updated.
+    Update the name's value, description, sources and tags.
+
+    This method can also be used to enable or disable a name in the catalogue.
+    """
+    updated = catalogue.update_name(name, request)
+
+    return name_resource(updated)
 
 
 @app.get(

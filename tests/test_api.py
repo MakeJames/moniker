@@ -742,3 +742,257 @@ class TestNameLifecycleApi:
         )
 
         assert response.status_code == (status.HTTP_404_NOT_FOUND)
+
+    @pytest.mark.parametrize(
+        ("path", "json_patch", "expected_body"),
+        [
+            pytest.param(
+                "/names/lemon",
+                {
+                    "tags": ["yellow", "small"],
+                    "enabled": False,
+                },
+                {
+                    "title": "lemon",
+                    "description": "Test citrus fruit entry for lemon.",
+                    "tags": [
+                        "citrus",
+                        "fruit",
+                        "greenhouse",
+                        "small",
+                        "yellow",
+                    ],
+                    "enabled": False,
+                    "sources": [
+                        {
+                            "title": "Greenhouse",
+                            "href": "/sources/growing-area/Greenhouse",
+                            "rel": "source",
+                            "type": "application/json",
+                            "method": "GET",
+                        },
+                    ],
+                },
+                id="update_tags_and_enabled",
+            ),
+            pytest.param(
+                "/names/lemon",
+                {
+                    "value": "lemonade",
+                    "description": "Test citrus fruit entry for lemonade.",
+                },
+                {
+                    "title": "lemonade",
+                    "description": "Test citrus fruit entry for lemonade.",
+                    "tags": ["citrus", "fruit", "greenhouse"],
+                    "enabled": True,
+                    "sources": [
+                        {
+                            "title": "Greenhouse",
+                            "href": "/sources/growing-area/Greenhouse",
+                            "rel": "source",
+                            "type": "application/json",
+                            "method": "GET",
+                        },
+                    ],
+                },
+                id="update_value_and_description",
+            ),
+            pytest.param(
+                "/names/tomato",
+                {
+                    "description": "The Tomato is a round red vegetable",
+                },
+                {
+                    "title": "tomato",
+                    "description": "The Tomato is a round red vegetable",
+                    "tags": ["fruit", "greenhouse", "vegetable"],
+                    "enabled": True,
+                    "sources": [
+                        {
+                            "title": "Greenhouse",
+                            "href": "/sources/growing-area/Greenhouse",
+                            "rel": "source",
+                            "type": "application/json",
+                            "method": "GET",
+                        },
+                    ],
+                },
+                id="update_description_only",
+            ),
+            pytest.param(
+                "/names/garlic",
+                {
+                    "sources": [
+                        {
+                            "title": "Allotment",
+                            "type": "growing-area",
+                        },
+                    ],
+                },
+                {
+                    "title": "garlic",
+                    "description": "Test vegetable entry for garlic.",
+                    "tags": ["allium", "storage", "vegetable"],
+                    "enabled": True,
+                    "sources": [
+                        {
+                            "title": "Allotment",
+                            "href": "/sources/growing-area/Allotment",
+                            "rel": "source",
+                            "type": "application/json",
+                            "method": "GET",
+                        },
+                        {
+                            "title": "Kitchen Garden",
+                            "href": "/sources/growing-area/Kitchen%20Garden",
+                            "rel": "source",
+                            "type": "application/json",
+                            "method": "GET",
+                        },
+                        {
+                            "title": "Root Cellar",
+                            "href": "/sources/storage-area/Root%20Cellar",
+                            "rel": "source",
+                            "type": "application/json",
+                            "method": "GET",
+                        },
+                    ],
+                },
+                id="update_with_new_source",
+            ),
+            pytest.param(
+                "/names/garlic",
+                {
+                    "value": "garlic-bulb",
+                    "description": "Test vegetable entry for garlic bulb.",
+                    "tags": ["garlic", "bulb"],
+                    "enabled": False,
+                    "sources": [
+                        {
+                            "title": "Allotment",
+                            "type": "growing-area",
+                        },
+                    ],
+                },
+                {
+                    "title": "garlic-bulb",
+                    "description": "Test vegetable entry for garlic bulb.",
+                    "tags": [
+                        "allium",
+                        "bulb",
+                        "garlic",
+                        "storage",
+                        "vegetable",
+                    ],
+                    "enabled": False,
+                    "sources": [
+                        {
+                            "title": "Allotment",
+                            "href": "/sources/growing-area/Allotment",
+                            "rel": "source",
+                            "type": "application/json",
+                            "method": "GET",
+                        },
+                        {
+                            "title": "Kitchen Garden",
+                            "href": "/sources/growing-area/Kitchen%20Garden",
+                            "rel": "source",
+                            "type": "application/json",
+                            "method": "GET",
+                        },
+                        {
+                            "title": "Root Cellar",
+                            "href": "/sources/storage-area/Root%20Cellar",
+                            "rel": "source",
+                            "type": "application/json",
+                            "method": "GET",
+                        },
+                    ],
+                },
+                id="update_all_fields",
+            ),
+            pytest.param(
+                "/names/garlic",
+                {
+                    "tags": [],
+                    "sources": [],
+                },
+                {
+                    "title": "garlic",
+                    "description": "Test vegetable entry for garlic.",
+                    "tags": ["allium", "storage", "vegetable"],
+                    "enabled": True,
+                    "sources": [
+                        {
+                            "title": "Kitchen Garden",
+                            "href": "/sources/growing-area/Kitchen%20Garden",
+                            "rel": "source",
+                            "type": "application/json",
+                            "method": "GET",
+                        },
+                        {
+                            "title": "Root Cellar",
+                            "href": "/sources/storage-area/Root%20Cellar",
+                            "rel": "source",
+                            "type": "application/json",
+                            "method": "GET",
+                        },
+                    ],
+                },
+                id="update_to_empty_tags_and_sources",
+            ),
+            pytest.param(
+                "/names/lime",
+                {
+                    "description": "",
+                },
+                {
+                    "title": "lime",
+                    "description": "",
+                    "tags": ["citrus", "fruit", "greenhouse"],
+                    "enabled": False,
+                    "sources": [
+                        {
+                            "title": "Greenhouse",
+                            "href": "/sources/growing-area/Greenhouse",
+                            "rel": "source",
+                            "type": "application/json",
+                            "method": "GET",
+                        },
+                    ],
+                },
+                id="update_description_to_empty_string",
+            ),
+        ],
+    )
+    def test_patch_name(
+        self,
+        api_client: TestClient,
+        path: str,
+        json_patch: dict[str, object],
+        expected_body: dict[str, object],
+    ) -> None:
+        """R-BICEP: Right."""
+        response = api_client.patch(
+            path,
+            json=json_patch,
+        )
+
+        assert response.status_code == (status.HTTP_200_OK)
+
+        body = response.json()
+
+        assert body["title"] == expected_body["title"]
+        assert body["description"] == expected_body["description"]
+        assert body["tags"] == expected_body["tags"]
+        assert body["enabled"] == expected_body["enabled"]
+        assert body["sources"] == expected_body["sources"]
+
+        current = api_client.get(f"/names/{expected_body['title']}")
+
+        assert current.json()["title"] == expected_body["title"]
+        assert current.json()["description"] == expected_body["description"]
+        assert current.json()["tags"] == expected_body["tags"]
+        assert current.json()["enabled"] == expected_body["enabled"]
+        assert current.json()["sources"] == expected_body["sources"]

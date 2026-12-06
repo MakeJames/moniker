@@ -72,6 +72,12 @@ class NameResource(Document):
                     title=self.title,
                 ),
                 Link(
+                    title=f"Edit {self.title}",
+                    href=f"/names/{self.title}",
+                    rel="edit",
+                    method="PATCH",
+                ),
+                Link(
                     title=f"{self.title} history",
                     href=f"/names/{self.title}/history",
                     rel="history",
