@@ -1,12 +1,14 @@
 """Test catalogue persistence stores."""
 
+import re
 import sqlite3
-from typing import TypedDict
+from typing import Any, TypedDict
 
 import pytest
 
 from moniker.domain import Name, NameState, Source
-from moniker.stores import NameStore
+from moniker.stores import MonikerReadWriteError, NameStore
+from moniker.stores.name import NameStoreSetFields
 
 
 class ListNameFilters(TypedDict, total=False):
@@ -780,3 +782,510 @@ class TestNameStore:
         assert "apple" in values
         assert "lime" in values
         assert "turnip" in values
+
+
+class TestNameStoreUpdate:
+    """Test the update methods of the NameStore."""
+
+    @pytest.mark.parametrize(
+        ("name", "field", "updated_description"),
+        [
+            pytest.param(
+                "apple",
+                NameStoreSetFields.DESCRIPTION,
+                "A new description for apple.",
+                id="update_description",
+            ),
+            pytest.param(
+                "cabbage",
+                NameStoreSetFields.DESCRIPTION,
+                "",
+                id="clear_description",
+            ),
+            pytest.param(
+                "cucumber",
+                NameStoreSetFields.DESCRIPTION,
+                "   ",
+                id="whitespace_description",
+            ),
+            pytest.param(
+                "peach",
+                NameStoreSetFields.DESCRIPTION,
+                "A description with special characters: !@#$%^&*()_+",
+                id="special_characters_description",
+            ),
+            pytest.param(
+                "pear",
+                NameStoreSetFields.DESCRIPTION,
+                "A description with unicode characters: üñîçødé",
+                id="unicode_description",
+            ),
+            pytest.param(
+                "tomato",
+                NameStoreSetFields.DESCRIPTION,
+                "\n\n",
+                id="newlines_description",
+            ),
+            pytest.param(
+                "onion",
+                NameStoreSetFields.DESCRIPTION,
+                "Description with leading and trailing whitespace.   ",
+                id="leading_trailing_whitespace_description",
+            ),
+            pytest.param(
+                "garlic",
+                NameStoreSetFields.DESCRIPTION,
+                "Really long description " * 100,
+                id="long_description",
+            ),
+        ],
+    )
+    def test_name_store_can_update_name_description(
+        self,
+        seeded_database: sqlite3.Connection,
+        name: str,
+        field: NameStoreSetFields,
+        updated_description: str,
+    ) -> None:
+        """R-BICEP: Right."""
+        store = NameStore(seeded_database)
+        existing = store.get(name)
+        assert existing is not None, f"Name '{name}' should exist in the store."
+
+        store.set(existing, field, updated_description)
+        updated = store.get(name)
+
+        assert updated is not None, f"Name '{name}' should still exist"
+
+        assert updated.description == updated_description.strip()
+
+    @pytest.mark.parametrize(
+        ("name", "tags", "expected"),
+        [
+            pytest.param(
+                "apple",
+                ("seasonal", "local"),
+                (
+                    "fruit",
+                    "local",
+                    "orchard",
+                    "seasonal",
+                    "storage",
+                    "sweet",
+                ),
+                id="add_tags",
+            ),
+            pytest.param(
+                "cabbage",
+                ("leafy",),
+                (
+                    "brassica",
+                    "leafy",
+                    "vegetable",
+                ),
+                id="add_single_tag",
+            ),
+            pytest.param(
+                "cucumber",
+                ("",),
+                (),
+                id="add_empty_tag",
+            ),
+            pytest.param(
+                "cucumber",
+                ("   ",),
+                (),
+                id="add_whitespace_tag",
+            ),
+        ],
+    )
+    def test_name_store_can_update_tags(
+        self,
+        seeded_database: sqlite3.Connection,
+        name: str,
+        tags: tuple[str, ...],
+        expected: tuple[str, ...],
+    ) -> None:
+        """R-BICEP: Right."""
+        store = NameStore(seeded_database)
+        existing = store.get(name)
+        assert existing is not None, f"Name '{name}' should exist in the store."
+
+        if any(tag.strip() == "" for tag in tags):
+            with pytest.raises(ValueError, match="tag must not be empty"):
+                store.add_tags(existing, tags)
+        else:
+            updated = store.add_tags(existing, tags)
+            assert updated.tags == expected
+
+    def test_name_store_raises_error_when_adding_tag_to_unknown_name(
+        self,
+        seeded_database: sqlite3.Connection,
+    ) -> None:
+        """R-BICEP: Error."""
+        store = NameStore(seeded_database)
+        unknown_name = Name(
+            value="dragonfruit",
+            description="A test fruit.",
+            enabled=True,
+        )
+
+        with pytest.raises(MonikerReadWriteError):
+            store.add_tags(unknown_name, ("exotic",))
+
+    def test_name_store_tags_raises_error_when_tranient_name_not_found(
+        self,
+        seeded_database: sqlite3.Connection,
+        mocker: Any,  # noqa: ANN401
+    ) -> None:
+        """R-BICEP: Error."""
+        store = NameStore(seeded_database)
+        existing = Name(
+            value="apple",
+            description="Test fruit entry for apple.",
+            enabled=True,
+        )
+
+        mocker.patch.object(
+            store,
+            "get",
+            side_effect=[
+                None,
+            ],
+        )
+
+        with pytest.raises(MonikerReadWriteError):
+            store.add_tags(existing, ("seasonal",))
+
+    @pytest.mark.parametrize(
+        ("name", "source", "expected"),
+        [
+            pytest.param(
+                "blackberry",
+                Source(title="Orchard", type="growing-area"),
+                (
+                    "Berry Patch",
+                    "Orchard",
+                ),
+                id="add_source",
+            ),
+            pytest.param(
+                "cabbage",
+                Source(title="Root Cellar", type="storage-area"),
+                (
+                    "Kitchen Garden",
+                    "Root Cellar",
+                ),
+                id="add_single_source",
+            ),
+        ],
+    )
+    def test_name_store_can_update_sources(
+        self,
+        seeded_database: sqlite3.Connection,
+        name: str,
+        source: Source,
+        expected: tuple[str, ...],
+    ) -> None:
+        """R-BICEP: Right."""
+        store = NameStore(seeded_database)
+        existing = store.get(name)
+        assert existing is not None, f"Name '{name}' should exist in the store."
+
+        updated = store.add_source(existing, source)
+        assert tuple(s.title for s in updated.sources) == expected
+
+    def test_name_store_raises_error_when_adding_source_to_unknown_name(
+        self,
+        seeded_database: sqlite3.Connection,
+    ) -> None:
+        """R-BICEP: Error."""
+        store = NameStore(seeded_database)
+        unknown_name = Name(
+            value="dragonfruit",
+            description="A test fruit.",
+            enabled=True,
+        )
+        source = Source(title="Orchard", type="growing-area")
+
+        with pytest.raises(MonikerReadWriteError):
+            store.add_source(unknown_name, source)
+
+    def test_name_store_rejects_unknown_source_on_update(
+        self,
+        seeded_database: sqlite3.Connection,
+    ) -> None:
+        """R-BICEP: Error."""
+        store = NameStore(seeded_database)
+        existing = store.get("apple")
+        assert existing is not None, "Name 'apple' should exist in the store."
+
+        unknown_source = Source(title="Moon Base", type="growing-area")
+
+        with pytest.raises(sqlite3.IntegrityError):
+            store.add_source(existing, unknown_source)
+
+    def test_name_source_raises_error_when_tranient_name_not_found(
+        self,
+        seeded_database: sqlite3.Connection,
+        mocker: Any,  # noqa: ANN401
+    ) -> None:
+        """R-BICEP: Error."""
+        store = NameStore(seeded_database)
+        existing = Name(
+            value="apple",
+            description="Test fruit entry for apple.",
+            enabled=True,
+        )
+
+        mocker.patch.object(
+            store,
+            "get",
+            side_effect=[
+                None,
+            ],
+        )
+
+        with pytest.raises(MonikerReadWriteError):
+            store.add_source(
+                existing, Source(title="Kitchen Garden", type="growing-area")
+            )
+
+    def test_name_set_raises_error_when_updating_unknown_name(
+        self,
+        seeded_database: sqlite3.Connection,
+    ) -> None:
+        """R-BICEP: Error."""
+        store = NameStore(seeded_database)
+        unknown_name = Name(
+            value="dragonfruit",
+            description="A test fruit.",
+            enabled=True,
+        )
+
+        with pytest.raises(MonikerReadWriteError):
+            store.set(
+                unknown_name,
+                NameStoreSetFields.DESCRIPTION,
+                "New description",
+            )
+
+    def test_name_set_raises_error_when_name_deleted_between_get_and_set(
+        self,
+        seeded_database: sqlite3.Connection,
+        mocker: Any,  # noqa: ANN401
+    ) -> None:
+        """R-BICEP: Error."""
+        store = NameStore(seeded_database)
+        existing = Name(
+            value="apple",
+            description="Test fruit entry for apple.",
+            enabled=True,
+        )
+
+        mocker.patch.object(store, "get", side_effect=[existing, None])
+
+        with pytest.raises(MonikerReadWriteError):
+            store.set(
+                existing, NameStoreSetFields.DESCRIPTION, "New description"
+            )
+
+    @pytest.mark.parametrize(
+        "invalid_name",
+        [
+            pytest.param("", id="empty_name"),
+            pytest.param("   ", id="whitespace_name"),
+            pytest.param("   " * 1000, id="very_long_whitespace_name"),
+            pytest.param("\n" * 4, id="multiple_newlines_name"),
+            pytest.param("\n", id="newline_name"),
+            pytest.param("\t", id="tab_name"),
+        ],
+    )
+    def test_name_store_rejects_invalid_name_on_update(
+        self,
+        seeded_database: sqlite3.Connection,
+        invalid_name: str,
+    ) -> None:
+        """R-BICEP: Error."""
+        store = NameStore(seeded_database)
+        existing = store.get("apple")
+        assert existing is not None, "Name 'apple' should exist in the store."
+
+        with pytest.raises(ValueError, match="name value must not be empty"):
+            store.set(existing, NameStoreSetFields.VALUE, invalid_name)
+
+    def test_name_store_rejects_duplicate_name_on_update(
+        self,
+        seeded_database: sqlite3.Connection,
+    ) -> None:
+        """R-BICEP: Error."""
+        store = NameStore(seeded_database)
+        existing = store.get("apple")
+        assert existing is not None, "Name 'apple' should exist in the store."
+
+        duplicate_name = "pear"
+        error_message = re.escape(
+            "Cannot update name [apple.value] to [pear]: "
+            "UNIQUE constraint failed: names.name"
+        )
+
+        with pytest.raises(MonikerReadWriteError, match=error_message):
+            store.set(existing, NameStoreSetFields.VALUE, duplicate_name)
+
+    def test_name_store_can_update_name_value(
+        self,
+        seeded_database: sqlite3.Connection,
+    ) -> None:
+        """R-BICEP: Right."""
+        store = NameStore(seeded_database)
+        existing = store.get("apple")
+        assert existing is not None, "Name 'apple' should exist in the store."
+
+        new_name_value = "green-apple"
+        updated = store.set(existing, NameStoreSetFields.VALUE, new_name_value)
+
+        assert updated.value == new_name_value
+        assert store.get(new_name_value) is not None
+        assert store.get("apple") is None
+
+    @pytest.mark.parametrize(
+        ("name", "value"),
+        [
+            pytest.param(
+                "apple",
+                False,
+                id="disable_name",
+            ),
+            pytest.param(
+                "lime",
+                True,
+                id="enable_name",
+            ),
+        ],
+    )
+    def test_name_store_can_update_enabled_status(
+        self,
+        seeded_database: sqlite3.Connection,
+        name: str,
+        value: bool,
+    ) -> None:
+        """R-BICEP: Right."""
+        store = NameStore(seeded_database)
+        existing = store.get(name)
+        assert existing is not None, "Name 'apple' should exist in the store."
+
+        updated = store.set(existing, NameStoreSetFields.ENABLED, value)
+
+        assert updated.enabled is value
+
+        persistent = store.get(name)
+        assert persistent is not None
+        assert persistent.enabled is value
+
+    @pytest.mark.parametrize(
+        ("field", "value", "error_message"),
+        [
+            pytest.param(
+                NameStoreSetFields.ENABLED,
+                "not-a-boolean",
+                "enabled must be a boolean.",
+                id="invalid_enabled_value",
+            ),
+            pytest.param(
+                NameStoreSetFields.DESCRIPTION,
+                True,
+                "description must be a string",
+                id="invalid_description_value",
+            ),
+            pytest.param(
+                NameStoreSetFields.VALUE,
+                12345,
+                "value must be a string",
+                id="invalid_value_value",
+            ),
+        ],
+    )
+    def test_name_store_rejects_invalid_field_value_types(
+        self,
+        seeded_database: sqlite3.Connection,
+        field: NameStoreSetFields,
+        value: Any,  # noqa: ANN401
+        error_message: str,
+    ) -> None:
+        """R-BICEP: Error."""
+        store = NameStore(seeded_database)
+        existing = store.get("apple")
+        assert existing is not None, "Name 'apple' should exist in the store."
+
+        with pytest.raises(
+            TypeError,
+            match=re.escape(error_message),
+        ):
+            store.set(existing, field, value)
+
+    @pytest.mark.parametrize(
+        "invalid_field",
+        [
+            pytest.param("invalid_field", id="invalid_field_string"),
+            pytest.param(123, id="invalid_field_integer"),
+            pytest.param(None, id="invalid_field_none"),
+        ],
+    )
+    def test_name_store_rejects_invalid_field(
+        self,
+        seeded_database: sqlite3.Connection,
+        invalid_field: Any,  # noqa: ANN401
+    ) -> None:
+        """R-BICEP: Error."""
+        store = NameStore(seeded_database)
+        existing = store.get("apple")
+        assert existing is not None, "Name 'apple' should exist in the store."
+
+        with pytest.raises(
+            ValueError,
+            match=re.escape(f"Unknown field: {invalid_field}"),
+        ):
+            store.set(existing, invalid_field, "some_value")
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            pytest.param("", id="empty_name"),
+            pytest.param("   ", id="whitespace_name"),
+            pytest.param("\n", id="newline_name"),
+        ],
+    )
+    def test_name_store_id_raises_error_on_empty_name(
+        self,
+        seeded_database: sqlite3.Connection,
+        value: str,
+    ) -> None:
+        """R-BICEP: Error."""
+        with pytest.raises(
+            ValueError,
+            match="name must not be empty",
+        ):
+            NameStore.id(name=value, conn=seeded_database)
+
+    def test_name_set_transient_deletion_failure_raises_error(
+        self,
+        seeded_database: sqlite3.Connection,
+        mocker: Any,  # noqa: ANN401
+    ) -> None:
+        """R-BICEP: Boundary."""
+        store = NameStore(seeded_database)
+        # This name is not in the seed database.
+        existing = Name(
+            value="dragonfruit",
+            description="A test fruit.",
+            enabled=True,
+        )
+
+        mocker.patch.object(store, "get", side_effect=[existing, None])
+
+        with pytest.raises(MonikerReadWriteError):
+            store.set(
+                existing,
+                NameStoreSetFields.DESCRIPTION,
+                str(existing.description),
+            )

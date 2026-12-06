@@ -1,10 +1,19 @@
 """The classes and methods of the NameStore."""
 
 from collections.abc import Sequence
-from sqlite3 import Connection, Row
+from enum import StrEnum
+from sqlite3 import Connection, IntegrityError, Row
 
 from moniker.domain import Name, NameState, Source
 from moniker.stores.errors import MonikerReadWriteError
+
+
+class NameStoreSetFields(StrEnum):
+    """Fields that can be set on a NameStore."""
+
+    DESCRIPTION = "description"
+    ENABLED = "enabled"
+    VALUE = "value"
 
 
 class NameStore:
@@ -171,6 +180,7 @@ class NameStore:
         unique_tags = tuple(dict.fromkeys(tags))
 
         name_id = self.id(name=name.value, conn=self.connection)
+
         if name_id is None:
             raise MonikerReadWriteError(f"Name [{name.value}] not found.")
 
@@ -280,6 +290,7 @@ class NameStore:
         """
 
         name_id = self.id(name=name.value, conn=self.connection)
+
         if name_id is None:
             raise MonikerReadWriteError(f"Name [{name.value}] not found.")
 
@@ -356,6 +367,89 @@ class NameStore:
             return None
 
         return name[0]
+
+    def set(
+        self, name: Name, field: NameStoreSetFields, value: str | bool
+    ) -> Name:
+        """Set a field on a name in the catalogue.
+
+        Attributes:
+            name:
+                A name object.
+            field:
+                The field to be set on the catalogue entry.
+            value:
+                The value to be associated with the catalogue entry.
+
+        Returns:
+            a new Name object with the updated field.
+
+        """
+        query = "update names "
+
+        existing = self.get(name.value)
+
+        if existing is None:
+            raise MonikerReadWriteError(
+                f"Name [{name.value}] could not be found.",
+            )
+
+        match field:
+            case NameStoreSetFields.DESCRIPTION:
+                query = query + "set description = ? where name = ?"
+
+                if not isinstance(value, str):
+                    raise TypeError(f"{field} must be a string.")
+
+                # the description can be empty
+                value = value.strip()
+
+            case NameStoreSetFields.ENABLED:
+                query = query + "set enabled = ? where name = ?"
+
+                if not isinstance(value, bool):
+                    raise TypeError(f"{field} must be a boolean.")
+
+            case NameStoreSetFields.VALUE:
+                query = query + "set name = ? where name = ?"
+
+                if not isinstance(value, str):
+                    raise TypeError(f"{field} must be a string.")
+
+                value = value.strip()
+
+                self._validate_query_value(value, "name value")
+
+            case _:
+                raise ValueError(f"Unknown field: {field}")
+
+        try:
+            updated = self.connection.execute(query, (value, existing.value))
+        except IntegrityError as e:
+            raise MonikerReadWriteError(
+                f"Cannot update name [{existing.value}.{field.value}] "
+                f"to [{value}]: {e}"
+            ) from e
+
+        if updated.rowcount == 0:
+            raise MonikerReadWriteError(
+                f"Name [{existing.value}] could not be updated.",
+            )
+
+        _name_value = (
+            value
+            if field == NameStoreSetFields.VALUE and isinstance(value, str)
+            else name.value
+        )
+
+        updated_name = self.get(_name_value)
+
+        if updated_name is None:
+            raise MonikerReadWriteError(
+                f"Updated name [{_name_value}] could not be found.",
+            )
+
+        return updated_name
 
     def _build_filters(
         self,
