@@ -20,6 +20,7 @@ from moniker.domain import (
     NameState,
     Source,
 )
+from moniker.request import NameUpdate
 
 
 class ListNameFilters(TypedDict, total=False):
@@ -231,14 +232,15 @@ class TestNameCatalogue:
             "sweet",
         )
 
-    def test_catalogue_returns_none_for_missing_name(
+    def test_catalogue_raises_errr_for_missing_name(
         self,
         seeded_database: sqlite3.Connection,
     ) -> None:
         """R-BICEP: Boundary."""
         catalogue = Catalogue(seeded_database)
 
-        assert catalogue.get_name("dragonfruit") is None
+        with pytest.raises(NameNotFoundError):
+            catalogue.get_name("dragonfruit")
 
     def test_catalogue_finds_names(
         self,
@@ -984,3 +986,183 @@ class TestReleaseNameCatalogue:
 
         with pytest.raises(NameNotFoundError):
             catalogue.release_name("dragonfruit")
+
+
+class TestUpdateNameCatalogue:
+    """Test name update orchestration."""
+
+    def test_catalogue_updates_name_description(
+        self,
+        seeded_database: sqlite3.Connection,
+    ) -> None:
+        """R-BICEP: Right."""
+        catalogue = Catalogue(seeded_database)
+
+        updated = catalogue.update_name(
+            "apple",
+            NameUpdate(
+                value="apple",
+                description="A crisp, sweet fruit.",
+            ),
+        )
+
+        assert updated.description == "A crisp, sweet fruit."
+
+        persisted = catalogue.get_name("apple")
+
+        assert persisted is not None
+        assert persisted.description == "A crisp, sweet fruit."
+        assert persisted.tags == (
+            "fruit",
+            "orchard",
+            "storage",
+            "sweet",
+        )
+
+    def test_update_doesnt_destructively_overright_data(
+        self,
+        seeded_database: sqlite3.Connection,
+    ) -> None:
+        """R-BICEP: Boundary."""
+        catalogue = Catalogue(seeded_database)
+
+        updated = catalogue.update_name("apple", NameUpdate(value="apple"))
+
+        assert updated.tags == (
+            "fruit",
+            "orchard",
+            "storage",
+            "sweet",
+        )
+
+    def test_catalogue_appends_tags_to_name(
+        self,
+        seeded_database: sqlite3.Connection,
+    ) -> None:
+        """R-BICEP: Right."""
+        catalogue = Catalogue(seeded_database)
+
+        updated = catalogue.update_name(
+            "apple",
+            NameUpdate(
+                value="apple",
+                tags=(
+                    "sweet",
+                    "red",
+                    "green",
+                ),
+            ),
+        )
+        assert sorted(updated.tags) == sorted(
+            (
+                "fruit",
+                "orchard",
+                "storage",
+                "sweet",
+                "red",
+                "green",
+            )
+        )
+
+    def test_catalogue_appends_sources_to_name(
+        self,
+        seeded_database: sqlite3.Connection,
+    ) -> None:
+        """R-BICEP: Right."""
+        catalogue = Catalogue(seeded_database)
+
+        greenhouse = catalogue.get_source(
+            "Greenhouse",
+            "growing-area",
+        )
+        root_cellar = catalogue.get_source(
+            "Root Cellar",
+            "storage-area",
+        )
+
+        assert greenhouse is not None
+        assert root_cellar is not None
+
+        updated = catalogue.update_name(
+            "apple",
+            NameUpdate(
+                value="apple",
+                sources=(greenhouse, root_cellar),
+            ),
+        )
+
+        assert sorted(
+            tuple(source.title for source in updated.sources)
+        ) == sorted(("Orchard", "Root Cellar", "Greenhouse"))
+
+    def test_catalogue_updates_name_when_provided(
+        self,
+        seeded_database: sqlite3.Connection,
+    ) -> None:
+        """R-BICEP: Right."""
+        catalogue = Catalogue(seeded_database)
+
+        updated = catalogue.update_name(
+            "apricot",
+            NameUpdate(
+                value="horseradish",
+                description="A root vegetable.",
+                tags=(
+                    "root",
+                    "storage",
+                ),
+            ),
+        )
+
+        assert updated.value == "horseradish"
+        assert updated.description == "A root vegetable."
+        assert sorted(updated.tags) == sorted(
+            (
+                "fruit",
+                "orchard",
+                "stone-fruit",
+                "sweet",
+                "root",
+                "storage",
+            )
+        )
+
+    def test_catalogue_rejects_update_to_existing_name(
+        self,
+        seeded_database: sqlite3.Connection,
+    ) -> None:
+        """R-BICEP: Error."""
+        catalogue = Catalogue(seeded_database)
+
+        with pytest.raises(NameAlreadyExistsError):
+            catalogue.update_name(
+                "apricot",
+                NameUpdate(
+                    value="apple",
+                ),
+            )
+
+    def test_catalogue_updates_name_enabled_state(
+        self,
+        seeded_database: sqlite3.Connection,
+    ) -> None:
+        """R-BICEP: Right."""
+        catalogue = Catalogue(seeded_database)
+        existing = catalogue.get_name("apple")
+        assert existing is not None
+        assert existing.enabled is True
+
+        updated = catalogue.update_name(
+            "apple",
+            NameUpdate(
+                value="apple",
+                enabled=False,
+            ),
+        )
+
+        assert updated.enabled is False
+
+        persisted = catalogue.get_name("apple")
+
+        assert persisted is not None
+        assert persisted.enabled is False

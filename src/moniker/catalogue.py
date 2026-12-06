@@ -27,10 +27,12 @@ from sqlite3 import Connection, IntegrityError
 
 from moniker.database import immediate_transaction
 from moniker.domain import Name, NameEvent, NameEventType, NameState, Source
+from moniker.request import NameUpdate
 from moniker.stores import (
     MonikerReadWriteError,
     NameEventStore,
     NameStore,
+    NameStoreSetFields,
     SourceStore,
 )
 from moniker.utils import utc_now
@@ -134,12 +136,14 @@ class Catalogue:
             state=state,
         )
 
-    def get_name(
-        self,
-        name: str,
-    ) -> Name | None:
+    def get_name(self, name: str) -> Name:
         """Fetch a catalogue name."""
-        return self.names.get(name)
+        existing = self.names.get(name)
+
+        if existing is None:
+            raise NameNotFoundError(f"Name not found: {name}")
+
+        return existing
 
     def create_name(
         self,
@@ -180,6 +184,68 @@ class Catalogue:
                 raise NameAlreadyExistsError(
                     f"Name already exists: {name.value}"
                 ) from error
+
+    def update_name(
+        self,
+        name: str,
+        staged: NameUpdate,
+    ) -> Name:
+        """Update an existing catalogue name."""
+        with self.connection:
+            self._ensure_sources(tuple(set(staged.sources)))
+
+            existing = self.get_name(name)
+
+            value = existing.value if staged.value is None else staged.value
+            description = (
+                existing.description
+                if staged.description is None
+                else staged.description
+            )
+            sources = tuple(set(existing.sources).union(set(staged.sources)))
+            tags = tuple(set(existing.tags).union(set(staged.tags)))
+            enabled = (
+                existing.enabled if staged.enabled is None else staged.enabled
+            )
+
+            update_tags = tuple(set(tags) - set(existing.tags))
+            update_sources = tuple(set(sources) - set(existing.sources))
+
+            updated = existing
+
+            if value != existing.value:
+                try:
+                    updated = self.names.set(
+                        updated,
+                        NameStoreSetFields.VALUE,
+                        value,
+                    )
+                except MonikerReadWriteError as error:
+                    if "UNIQUE constraint failed" in str(error):
+                        raise NameAlreadyExistsError(
+                            f"Name already exists: {value}, {error}"
+                        ) from error
+                    else:
+                        raise error
+                existing = self.get_name(value)
+
+            updated = self.names.set(
+                updated, NameStoreSetFields.ENABLED, enabled
+            )
+
+            updated = self.names.add_tags(existing, update_tags)
+
+            for source in update_sources:
+                updated = self.names.add_source(existing, source)
+
+            if description is not None:
+                updated = self.names.set(
+                    updated,
+                    NameStoreSetFields.DESCRIPTION,
+                    description,
+                )
+
+            return updated
 
     def _ensure_sources(self, sources: tuple[Source, ...]) -> None:
         for source in sources:
